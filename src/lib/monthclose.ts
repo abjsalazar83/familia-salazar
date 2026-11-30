@@ -31,3 +31,10 @@ export function openFrom(closes: Pick<MonthClose, 'ym' | 'is_deleted'>[] = []): 
   const yms = closes.filter((c) => !c.is_deleted).map((c) => c.ym).sort();
   return yms.length ? nextYm(yms[yms.length - 1]) + '-01' : null;
 }
+/** fs-v49: meses que um acerto avulso pode «referir»: do mês em aberto mais antigo até este (máx. 3). */
+export function refMonths(closes: { ym: string; is_deleted: boolean }[], today: string): string[] {
+  const cur = today.slice(0, 7); const from = openFrom(closes)?.slice(0, 7) ?? cur;
+  const out: string[] = []; let y = from > cur ? cur : from;
+  while (y <= cur && out.length < 12) { out.push(y); const [a, m] = y.split('-').map(Number); y = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`; }
+  return out.slice(-3);
+}

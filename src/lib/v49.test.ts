@@ -7,7 +7,7 @@ import { dubiousCategory, ruleCategory, suggestCategory } from './categories';
 import { closeChecklist, possibleDuplicates } from './closecheck';
 import { parseVoice } from './voice';
 import { CATS } from './types';
-import { refMonths } from '../App';
+import { refMonths } from './monthclose';
 import icons from '../Icons.tsx?raw';
 import app from '../App.tsx?raw';
 import plan from '../Plan.tsx?raw';

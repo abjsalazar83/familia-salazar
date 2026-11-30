@@ -9,7 +9,7 @@ import { calculateHouseholdBalance, splitEqual } from './lib/balance';
 import { eur, parseCents, centsToInput, ptDate, todayIso } from './lib/money';
 import { CATS, type Budget, type Expense, type Member } from './lib/types';
 import { useExtra, Money, type Extra } from './Plan';
-import { openFrom } from './lib/monthclose';
+import { openFrom, refMonths } from './lib/monthclose';
 import type { VoiceGuess } from './lib/voice';
 import { uploadReceipt, openReceipt, type ReceiptResult } from './Receipt';
 import { THEMES, type ThemeId } from './themes';
@@ -434,13 +434,6 @@ function fixaInit(x: Pendente, ms: Member[], me: string) {
     split: (!pessoal && p.split === 'outro100' ? 'personalizada' : '50/50') as Expense['split_mode'], mine: '', date: x.date, extra: false, reason: '', subcat: '' };
 }
 
-/** fs-v49: meses que um acerto avulso pode «referir»: do mês em aberto mais antigo até este (máx. 3). */
-export function refMonths(closes: { ym: string; is_deleted: boolean }[], today: string): string[] {
-  const cur = today.slice(0, 7); const from = openFrom(closes)?.slice(0, 7) ?? cur;
-  const out: string[] = []; let y = from > cur ? cur : from;
-  while (y <= cur && out.length < 12) { out.push(y); const [a, m] = y.split('-').map(Number); y = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`; }
-  return out.slice(-3);
-}
 const MESL = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 export function SettleForm({ data, mutate, close, extra }: Ctx & { close: () => void }) {
   const b = useBalance(data); const ms = data.members;
