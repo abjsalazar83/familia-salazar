@@ -3,14 +3,15 @@
 //  · despesa partilhada paga pelo outro → linha no meu bloco com a minha parte (metade; ou a parte definida na divisão);
 //  · receita partilhada que EU recebi (abono, reembolso…) → linha no meu bloco com a parte do outro (metade, ou conforme a %).
 //  · total do bloco da Ana − total do bloco do outro = o que a Ana deve (se positivo) ou tem a receber (se negativo).
-// Fica de fora o mesmo que no acerto: pessoais, retiradas, do extrato por rever, receitas sem valor e transferências (acertos).
+// Fica de fora o mesmo que no acerto: pessoais, retiradas, do extrato por rever e receitas sem valor.
+// fs-v49: os acertos (transferências) não entram nos blocos; aparecem por inteiro em «Já acertado», depois da conta da diferença.
 import { otherShare } from './income';
-import { owedToPayer, type SettleExpense } from './settle';
+import { isCloseOf, monthTransfers, owedToPayer, type MonthTransfer, type SettleExpense } from './settle';
 const prevYm = (ym: string) => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 type Exp = { id?: string; amount_cents: number; description: string; paid_by: string; type: string; date: string; is_deleted: boolean; review?: string | null; created_at?: string; shares?: Record<string, number> | null };
 type Inc = { amount_cents: number | null; received_by: string; receiver_pct: number; is_deleted: boolean; date: string; note?: string | null; category?: string; created_at?: string };
-type Close = { ym: string; creditor: string | null; carry_cents: number; is_deleted?: boolean };
+type Close = { ym: string; creditor: string | null; carry_cents: number; is_deleted?: boolean; settlement_id?: string | null };
 type Mem = { id: string; display_name: string };
 
 export const keepMonth = (ym: string) => `${MESES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
@@ -54,11 +55,43 @@ export function keepVerdict(bs: KeepBlock[]): string {
   const [from, to] = d > 0 ? [bs[0], bs[1]] : [bs[1], bs[0]];
   return `${from.label} deve ${keepTotal(Math.abs(d), ' ')} € a ${to.label}.`;
 }
-/** Texto no formato da nota: título, bloco da Ana + total, bloco do outro + total com «€», conta da diferença e, por fim, quem deve a quem. */
-export function keepText(exps: Exp[], ms: Mem[], ym: string, alias = 'Bruno', incomes: Inc[] = [], closes: Close[] = []): string {
+/** fs-v49 — «Já acertado»: acertos (MB WAY…) desse mês, por inteiro (não a metade). Só os confirmados descontam.
+ *  d = total Ana − total do outro (positivo: a Ana deve) · pago = Ana→outro − outro→Ana · falta = d − pago. Mesma regra que o «Fechar o mês» (lib/settle.ts). */
+export type KeepAcerto = { v: number; line: string; date: string };
+export function keepAcertos(bs: KeepBlock[], ym: string, transfers: MonthTransfer[] = [], closes: Close[] = []) {
+  const links = closes.map((c) => ({ ym: c.ym, settlement_id: c.settlement_id ?? null, is_deleted: c.is_deleted }));
+  const { done, pending } = monthTransfers(transfers, ym, links, true);
+  const lab = (id: string) => bs.find((b) => b.m.id === id)?.label ?? '?';
+  const line = (s: MonthTransfer): KeepAcerto => ({ v: s.amount_cents, date: s.date ?? '', line: `${keepVal(s.amount_cents)} ${(s.method ?? '').trim() || 'acerto'}${s.date ? ' ' + s.date.slice(8, 10) + '/' + s.date.slice(5, 7) : ''} ${lab(s.from_member)}→${lab(s.to_member)}${isCloseOf(s, ym, links) ? ' (fecho)' : ''}` });
+  const known = (s: MonthTransfer) => bs.length >= 2 && bs.some((b) => b.m.id === s.from_member) && bs.some((b) => b.m.id === s.to_member);
+  const ana = bs[0]?.m.id; const d = bs.length >= 2 ? bs[0].total - bs[1].total : 0;
+  const ok = done.filter(known).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+  const paid = ok.reduce((t, s) => t + (s.from_member === ana ? s.amount_cents : -s.amount_cents), 0);
+  return { d, paid, falta: d - paid, done: ok.map(line), pending: pending.filter(known).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '')).map(line) };
+}
+/** Última linha depois dos acertos: quanto falta e para quem. */
+export function keepVerdictAfter(bs: KeepBlock[], d: number, paid: number): string {
+  const r = d - paid; const ja = `já acertado ${keepTotal(Math.abs(paid), ' ')} €`;
+  if (!r) return `Contas certas: ${ja}.`;
+  const [from, to] = r > 0 ? [bs[0], bs[1]] : [bs[1], bs[0]];
+  const ainda = d !== 0 && Math.sign(d) === Math.sign(r) ? ' ainda' : '';
+  return `${from.label} deve${ainda} ${keepTotal(Math.abs(r), ' ')} € a ${to.label} (${ja}).`;
+}
+/** Texto no formato da nota: título, bloco da Ana + total, bloco do outro + total com «€», conta da diferença e, por fim, quem deve a quem.
+ *  fs-v49: se houver acertos confirmados nesse mês, secção «Já acertado» + conta + «deve ainda»; por confirmar ficam numa nota que não conta.
+ *  Sem acertos, o texto é exatamente o da fs-v48. */
+export function keepText(exps: Exp[], ms: Mem[], ym: string, alias = 'Bruno', incomes: Inc[] = [], closes: Close[] = [], transfers: MonthTransfer[] = []): string {
   const bs = keepBlocks(exps, ms, ym, alias, incomes, closes); const out: string[] = [keepMonth(ym), ''];
   bs.forEach((b, i) => { out.push(b.label, ...b.lines.map((l) => `${keepVal(l.v)} ${l.d}`), '', i === 0 ? keepTotal(b.total) : `${keepTotal(b.total)} €`); if (i < bs.length - 1) out.push(''); });
-  if (bs.length >= 2) out.push(`${keepTotal(bs[0].total)}-${keepTotal(bs[1].total)}=${keepTotal(bs[0].total - bs[1].total, ' ')} euros`, '', keepVerdict(bs));
+  if (bs.length >= 2) {
+    out.push(`${keepTotal(bs[0].total)}-${keepTotal(bs[1].total)}=${keepTotal(bs[0].total - bs[1].total, ' ')} euros`, '');
+    const k = keepAcertos(bs, ym, transfers, closes);
+    if (k.done.length) {
+      out.push('Já acertado', ...k.done.map((x) => x.line), '',
+        `${keepTotal(k.d, ' ')}${k.paid >= 0 ? '-' : '+'}${keepTotal(Math.abs(k.paid), ' ')}=${keepTotal(k.falta, ' ')} euros`, '', keepVerdictAfter(bs, k.d, k.paid));
+    } else out.push(keepVerdict(bs));
+    if (k.pending.length) out.push('', 'Por confirmar (não conta)', ...k.pending.map((x) => x.line));
+  }
   return out.join('\n');
 }
 export const KEEP_ALIAS_KEY = 'fs-lista-alcunha';

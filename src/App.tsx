@@ -1,5 +1,5 @@
-import { IcCheck, IcDots, IcSwap, IcList, IcCalendar, IcCart, IcRepeat, IcChart, IcBook } from './Icons';
-const APP_V = 'fs-v48';
+import { IcCheck, IcDots, IcSwap, IcList, IcCalendar, IcCart, IcRepeat, IcChart, IcBook, IcCat } from './Icons';
+const APP_V = 'fs-v49';
 import { settlementEffect, payerTone, nameOf } from './lib/view';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -18,6 +18,7 @@ import { actionTab } from './lib/actions';
 import { isKids, SUBCATS } from './lib/kids';
 import { NATAL } from './lib/natal';
 import { activeChips, allEvents } from './lib/events';
+import { suggestCategory } from './lib/categories';
 import { disableLock, lockEnabled, shouldLock, unlock } from './lib/lock';
 import { uuid, type Mutate, type Op, type Table } from './lib/outbox';
 import { readStoredSession } from './lib/session';
@@ -321,13 +322,22 @@ export function ExpenseForm({ data, mutate, extra, editing, close, receipt, voic
     amount: centsToInput(editing.amount_cents), desc: editing.description, cat: editing.category, payer: editing.paid_by,
     type: editing.type, split: editing.split_mode, mine: centsToInput(editing.shares[me.id] ?? 0), date: editing.date, extra: !!editing.extraordinary, reason: editing.reason ?? '', subcat: editing.subcat ?? '',
   } : fixa ? fixaInit(fixa, ms, me.id) : voice ? { amount: voice.total ? centsToInput(voice.total) : '', desc: voice.store ?? '', cat: voice.category, payer: voice.payer === 'other' && other ? other.id : me.id, type: (other && !voice.personal ? 'partilhada' : 'pessoal') as Expense['type'], split: '50/50' as Expense['split_mode'], mine: '', date: todayIso(), extra: false, reason: '', subcat: '' }
-  : { amount: receipt?.guess.total ? centsToInput(receipt.guess.total) : '', desc: receipt?.guess.store ?? '', cat: receipt ? receipt.guess.category ?? 'Outros' : 'Supermercado', payer: me.id, type: (other ? 'partilhada' : 'pessoal') as Expense['type'], split: '50/50' as Expense['split_mode'], mine: '', date: receipt?.guess.date ?? todayIso(), extra: false, reason: '', subcat: '' });
+  : { amount: receipt?.guess.total ? centsToInput(receipt.guess.total) : '', desc: receipt?.guess.store ?? '', cat: receipt ? receipt.guess.category ?? '' : '', payer: me.id, type: (other ? 'partilhada' : 'pessoal') as Expense['type'], split: '50/50' as Expense['split_mode'], mine: '', date: receipt?.guess.date ?? todayIso(), extra: false, reason: '', subcat: '' });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   // fixa «o outro paga 100%»: quem paga adianta, o outro deve tudo (como antes em postExpense)
   const [ev, setEv] = useState<string | null>(editing?.event_id ?? null);
   const chips = useMemo(() => activeChips(allEvents(data.events, todayIso(), extra?.settings), todayIso()), [data.events, extra?.settings]);
   const [full, setFull] = useState(() => !!fixa && fixa.p.kind !== 'pessoal' && fixa.p.split === 'outro100' && !!other);
   const prevCat = useRef(f.cat === NATAL ? 'Outros' : f.cat);
+  // fs-v49: sem pista, a categoria fica «por escolher» (nunca Supermercado por omissão); a descrição sugere a última categoria usada.
+  const autoCat = useRef(!editing && !fixa); const initCat = useRef(f.cat); const moreRef = useRef<HTMLDetailsElement>(null);
+  const [sugg, setSugg] = useState(false);
+  const setDesc = (desc: string) => {
+    if (!autoCat.current || f.cat === NATAL) return setF({ ...f, desc });
+    const sg = suggestCategory(desc, data.expenses); setSugg(!!sg);
+    setF({ ...f, desc, cat: sg ?? initCat.current });
+  };
+  const pickCat = (cat: string) => { autoCat.current = false; setSugg(false); setF({ ...f, cat }); };
   const cents = parseCents(f.amount);
   const mine = parseCents(f.mine || '0');
   const preview = useMemo(() => {
@@ -341,6 +351,7 @@ export function ExpenseForm({ data, mutate, extra, editing, close, receipt, voic
     setErr('');
     if (!cents || cents <= 0) return setErr('Indica um valor maior que zero (ex.: 12,50).');
     if (!f.desc.trim()) return setErr('Escreve o que foi.');
+    if (!f.cat) { if (moreRef.current) moreRef.current.open = true; return setErr('Escolhe a categoria (em «Mais opções»).'); }
     if (f.type === 'partilhada' && !preview) return setErr(`A tua parte tem de estar entre 0 e ${eur(cents)}.`);
     const row = { amount_cents: cents, description: f.desc.trim(), category: f.cat, paid_by: f.payer, type: f.type, split_mode: f.split, shares: f.type === 'partilhada' ? preview! : {}, date: f.date || todayIso(), extraordinary: f.extra, reason: f.reason.trim() || null, subcat: isKids(f.cat) && f.subcat ? f.subcat : null, ...(ev || editing?.event_id ? { event_id: ev } : {}) };
     const cr = crossings(data.budgets, data.expenses, { ...row, id: editing?.id, is_deleted: false }, editing?.id);
@@ -369,13 +380,14 @@ export function ExpenseForm({ data, mutate, extra, editing, close, receipt, voic
       {voice && <p className="dim small">Ouvi «{voice.text}». Confirma valor, descrição, quem pagou e divisão antes de guardar.</p>}
       {receipt && <p className="dim small">Lido do talão: confirma valor, loja e data antes de guardar. A foto fica privada da família.</p>}
       <Field label="Quanto? (€)"><input className="num" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder={fixa && fixa.amount == null && fixa.hint != null ? `≈ ${centsToInput(fixa.hint)} (último)` : '0,00'} autoFocus={!editing} /></Field>
-      <Field label="O quê?"><input value={f.desc} maxLength={200} onChange={(e) => setF({ ...f, desc: e.target.value })} /></Field>
+      <Field label="O quê?"><input value={f.desc} maxLength={200} onChange={(e) => setDesc(e.target.value)} /></Field>
+      {!editing && <p className="dim small cat-line"><IcCat cat={f.cat || 'Outros'} /> categoria: {f.cat ? <b>{f.cat}</b> : <span className="warn">por escolher</span>}{f.cat && sugg ? ' · sugerida pela descrição' : ''} · <button type="button" className="link" onClick={() => { if (moreRef.current) moreRef.current.open = true; }}>mudar</button></p>}
       {(() => { // eventos a decorrer: o Natal mexe na categoria (como na v43); os outros ligam a despesa ao evento
         const natal = chips.some((c) => c.kind === 'natal') || f.cat === NATAL; const others = chips.filter((c) => c.kind !== 'natal');
         const cur = ev && !others.some((c) => c.id === ev) ? (data.events ?? []).find((x) => x.id === ev) : undefined;
         if (!natal && !others.length && !cur) return null;
         return <div className="chips" role="group" aria-label="Evento">
-          {natal && <button type="button" className={'chip natal-c' + (f.cat === NATAL ? ' on' : '')} aria-pressed={f.cat === NATAL} onClick={() => { if (f.cat !== NATAL) prevCat.current = f.cat; setF({ ...f, cat: f.cat === NATAL ? (prevCat.current !== NATAL ? prevCat.current : 'Outros') : NATAL }); }}>🎄 Natal{f.cat === NATAL ? ' ✓' : ''}</button>}
+          {natal && <button type="button" className={'chip natal-c' + (f.cat === NATAL ? ' on' : '')} aria-pressed={f.cat === NATAL} onClick={() => { if (f.cat !== NATAL) prevCat.current = f.cat; autoCat.current = false; setF({ ...f, cat: f.cat === NATAL ? (prevCat.current !== NATAL ? prevCat.current : 'Outros') : NATAL }); }}>🎄 Natal{f.cat === NATAL ? ' ✓' : ''}</button>}
           {[...others, ...(cur ? [cur] : [])].map((c) => <button key={c.id} type="button" className={'chip ev-c' + (ev === c.id ? ' on' : '')} aria-pressed={ev === c.id} onClick={() => setEv(ev === c.id ? null : c.id)}>{c.emoji || '🎉'} {c.name}{ev === c.id ? ' ✓' : ''}</button>)}
         </div>; })()}
       <span className="lab">Quem pagou?</span>
@@ -385,9 +397,9 @@ export function ExpenseForm({ data, mutate, extra, editing, close, receipt, voic
         <button role="radio" aria-checked={f.type === 'partilhada'} disabled={!other} className={f.type === 'partilhada' ? 'pri' : ''} onClick={() => setF({ ...f, type: 'partilhada' })}>Partilhada</button>
         <button role="radio" aria-checked={f.type === 'pessoal'} className={f.type === 'pessoal' ? 'pri' : ''} onClick={() => setF({ ...f, type: 'pessoal' })}>Pessoal</button>
       </div>
-      <details>
+      <details ref={moreRef}>
         <summary>Mais opções (categoria, data, divisão)</summary>
-        <Field label="Categoria"><select value={f.cat} onChange={(e) => setF({ ...f, cat: e.target.value })}>{CATS.map((c) => <option key={c} value={c}>{c === NATAL ? 'Natal 🎄' : c}</option>)}</select></Field>
+        <Field label="Categoria"><select value={f.cat} onChange={(e) => pickCat(e.target.value)}>{!f.cat && <option value="" disabled>— escolhe —</option>}{f.cat && !CATS.includes(f.cat) && <option value={f.cat}>{f.cat} (antiga)</option>}{CATS.map((c) => <option key={c} value={c}>{c === NATAL ? 'Natal 🎄' : c}</option>)}</select></Field>
         {isKids(f.cat) && <><span className="lab">Subcategoria</span>
           <div className="chips t44" role="radiogroup" aria-label="Subcategoria">{SUBCATS.map((k) => <button key={k} role="radio" aria-checked={f.subcat === k} className={'chip' + (f.subcat === k ? ' on' : '')} onClick={() => setF({ ...f, subcat: f.subcat === k ? '' : k })}>{k}</button>)}</div></>}
         <Field label="Data"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
@@ -422,8 +434,17 @@ function fixaInit(x: Pendente, ms: Member[], me: string) {
     split: (!pessoal && p.split === 'outro100' ? 'personalizada' : '50/50') as Expense['split_mode'], mine: '', date: x.date, extra: false, reason: '', subcat: '' };
 }
 
-export function SettleForm({ data, mutate, close }: Ctx & { close: () => void }) {
+/** fs-v49: meses que um acerto avulso pode «referir»: do mês em aberto mais antigo até este (máx. 3). */
+export function refMonths(closes: { ym: string; is_deleted: boolean }[], today: string): string[] {
+  const cur = today.slice(0, 7); const from = openFrom(closes)?.slice(0, 7) ?? cur;
+  const out: string[] = []; let y = from > cur ? cur : from;
+  while (y <= cur && out.length < 12) { out.push(y); const [a, m] = y.split('-').map(Number); y = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`; }
+  return out.slice(-3);
+}
+const MESL = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+export function SettleForm({ data, mutate, close, extra }: Ctx & { close: () => void }) {
   const b = useBalance(data); const ms = data.members;
+  const refs = refMonths([...(data.closes ?? []), ...(extra?.closes ?? [])], todayIso()); const [refYm, setRefYm] = useState(refs[0]);
   const [from, setFrom] = useState(b.debt?.from ?? data.me!.id);
   const to = ms.find((m) => m.id !== from)?.id;
   const [amount, setAmount] = useState(b.debt ? centsToInput(b.debt.cents) : '');
@@ -437,7 +458,7 @@ export function SettleForm({ data, mutate, close }: Ctx & { close: () => void })
     setBusy(true);
     const id = uuid();
     const ok = await mutate(confirmed ? 'Liquidação confirmada.' : 'Liquidação registada como «por confirmar» (não conta no saldo).', 'settlements', 'create', id,
-      { id, family_id: data.me!.family_id, from_member: from, to_member: to, amount_cents: c, date, method: method.trim() || null, confirmed, confirmed_at: null, is_deleted: false, created_at: new Date().toISOString() });
+      { id, family_id: data.me!.family_id, from_member: from, to_member: to, amount_cents: c, date, method: method.trim() || null, confirmed, confirmed_at: null, is_deleted: false, created_at: new Date().toISOString(), ref_ym: refYm });
     setBusy(false); if (ok) close();
   };
   return (
@@ -447,6 +468,9 @@ export function SettleForm({ data, mutate, close }: Ctx & { close: () => void })
       <div className="seg" role="radiogroup" aria-label="Quem pagou?">{ms.map((m) => <button key={m.id} role="radio" aria-checked={from === m.id} className={from === m.id ? 'pri' : ''} onClick={() => setFrom(m.id)}>{m.display_name}</button>)}</div>
       <p className="dim small">Recebe: {nameOf(ms, to)}</p>
       <Field label="Quanto? (€)"><input className="num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+      <span className="lab">Referente a</span>
+      <div className="seg" role="radiogroup" aria-label="Referente a">{refs.map((y) => <button key={y} role="radio" aria-checked={refYm === y} className={refYm === y ? 'pri' : ''} onClick={() => setRefYm(y)}>{MESL[Number(y.slice(5, 7)) - 1]}</button>)}</div>
+      <p className="dim small">Desconta no Keep e no «Fechar o mês» de {MESL[Number(refYm.slice(5, 7)) - 1]}.</p>
       <details><summary>Data e método</summary>
         <Field label="Data"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field label="Método (opcional)"><input value={method} maxLength={40} onChange={(e) => setMethod(e.target.value)} placeholder="MB WAY, transferência, numerário…" /></Field>

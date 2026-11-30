@@ -8,7 +8,8 @@ const KW: [RegExp, string][] = [
   [/farm[aá]cia|m[eé]dic|consulta|dentista|hospital|an[aá]lises|[oó]culos/i, 'Saúde'],
   [/escola|livros?|material escolar|propinas|creche|atl/i, 'Meninas & escola'],
   [/netflix|spotify|subscri|dropbox|disney|hbo|icloud|google one/i, 'Subscrições'],
-  [/restaurante|jantar|almo[cç]o|caf[eé]|cinema|f[eé]rias|bar\b|pizza|mcdonald|lazer/i, 'Lazer'],
+  [/restaurante|jantar|almo[cç]o|caf[eé]|sushi|pizza|take ?away|mcdonald/i, 'Restaurantes'], // fs-v49
+  [/cinema|f[eé]rias|bar\b|lazer/i, 'Lazer'],
   [/\bluz\b|[aá]gua|\bg[aá]s\b|renda|internet|meo|nos\b|vodafone|ikea|leroy|casa|condom[ií]nio|limpeza/i, 'Casa'],
   [/supermercado|mercearia|compras|talho|padaria|peixaria|frutaria/i, 'Supermercado'],
 ];

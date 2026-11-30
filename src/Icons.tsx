@@ -30,6 +30,9 @@ export const IcBasket = ({ size = 16 }: { size?: number }) => <S size={size}><pa
 const CATI: Record<string, React.ReactNode> = {
   Supermercado: <path d="M5 10h14l-1.5 9h-11zM9 10l3-6 3 6" />,
   Casa: <path d="M4 11l8-7 8 7v9H4zM10 20v-5h4v5" />,
+  // fs-v49
+  Restaurantes: <path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 21V3c-2 1-3 4-3 8h3" />,
+  'Compras diversas': <path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2" />,
   Lazer: <><circle cx="12" cy="12" r="9" /><path d="M9 10h.01M15 10h.01M8.5 14.5a4.5 4.5 0 0 0 7 0" /></>,
   Saúde: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
   Escola: <path d="M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5" />,

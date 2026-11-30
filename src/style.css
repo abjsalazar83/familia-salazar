@@ -599,3 +599,17 @@ button.natal-b { display: block; width: 100%; text-align: left; background: none
 .rhero .sv { font-size: 15px; font-weight: 400; color: var(--dim); margin-top: 2px; }
 .rhero .sv .num { font-weight: 600; }
 .keep-t { display: flex; flex-direction: column; align-items: center; line-height: 1.1; } .keep-t small { font-size: 12px; font-weight: 400; color: var(--dim); }
+/* fs-v49: categoria no formulário, lista «antes de fechar», Diferença / Já acertado / Falta, aviso de categoria */
+.cat-line { margin: -4px 0 6px; }
+.cat-line svg { vertical-align: -3px; margin-right: 2px; }
+.chk { margin: 8px 0; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 12px; padding: 8px 10px; }
+.chk > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.chk-l .li { align-items: flex-start; }
+.chk-i { width: 1.4em; flex: none; text-align: center; }
+.chk-ok .chk-i { color: var(--ok, #2e7d32); } .chk-warn .chk-i { color: var(--warn, #b26a00); } .chk-info .chk-i { opacity: .7; }
+.sum-rows { width: 100%; margin-bottom: 6px; text-align: left; }
+.sum-rows .kv { display: flex; justify-content: space-between; gap: 8px; }
+.cat-acts { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
+.cat-acts .link, .cat-line .link { min-height: 0; padding: 2px 0; }
+.cat-line svg { display: inline-block; }
+.cat-w .link { white-space: nowrap; }

@@ -60,8 +60,11 @@ describe('Keep = acerto do mês', () => {
   it('divisões não 50/50 e receitas com % usam a parte certa (como o acerto)', () => {
     check([E(10000, 'x', 'a', '2026-10-01', { shares: { a: 3000, b: 7000 } }), E(999, 'ímpar', 'b', '2026-10-02', { shares: null })], [I(1001, 'a', '2026-10-03', 'reembolso', { receiver_pct: 100 }), I(1001, 'b', '2026-10-04', 'IRS', { receiver_pct: 30 })]);
   });
-  it('transferências (acertos) não entram — tal como no acerto do mês', () => {
-    const src = keepSrc; expect(src).not.toMatch(/settlements|from_member/);
+  it('fs-v49: acertos não entram nos blocos (só em «Já acertado», depois da diferença)', () => {
+    const exps = [E(4000, 'x', 'a', '2026-10-02')]; const t = [{ id: 't', from_member: 'b', to_member: 'a', amount_cents: 1000, confirmed: true, date: '2026-10-10' }];
+    const bs = keepBlocks(exps, [A, B], '2026-10'); expect(bs[0].total).toBe(2000); expect(bs[1].total).toBe(0);
+    expect(keepText(exps, [A, B], '2026-10', 'Bruno', [], [], t)).toContain('20,00-0,00=20,00 euros');
+    expect(keepSrc).toMatch(/Já acertado/);
   });
   it('aleatório: 300 meses inventados dão sempre o mesmo valor e sentido que o acerto', () => {
     let seed = 7; const r = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };

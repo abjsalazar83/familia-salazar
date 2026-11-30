@@ -11,11 +11,13 @@ export type Expense = {
 export type Settlement = {
   id: string; family_id: string; from_member: string; to_member: string; amount_cents: number;
   date: string; method: string | null; confirmed: boolean; confirmed_at: string | null; is_deleted: boolean; created_at: string;
+  ref_ym?: string | null; // v24 (fs-v49): mês a que o acerto diz respeito («referente a»)
 };
 export type Item = { id: string; family_id: string; name: string; quantity: string | null; note: string | null; bought: boolean; created_at: string; created_by?: string; qty?: number | null; unit?: Unit | null; section?: string | null; basic?: boolean; price_cents?: number | null; paid_cents?: number | null; unit_price_cents?: number | null; archived_at?: string | null; expense_id?: string | null };
 export type Unit = 'un' | 'kg' | 'g' | 'L' | 'pack';
 export type Note = { id: string; kind: 'acerto' | 'fixa' | 'referencia'; title: string; value_text: string | null; period: string | null; sort: number };
-export const CATS = ['Supermercado', 'Casa', 'Lazer', 'Saúde', 'Meninas & escola', 'Transporte', 'Subscrições', 'Viagem', 'Natal', 'Outros'];
+// fs-v49: «Restaurantes» e «Compras diversas» voltam (os mesmos nomes do histórico, para as médias compararem com anos de dados).
+export const CATS = ['Supermercado', 'Restaurantes', 'Casa', 'Compras diversas', 'Lazer', 'Saúde', 'Meninas & escola', 'Transporte', 'Subscrições', 'Viagem', 'Natal', 'Outros'];
 export type HistoryMonth = { id: string; ym: string; total_cents: number; extra_cents: number; cats: Record<string, number>; provisional: boolean; note: string | null };
 export type Bill = { id: string; family_id: string; name: string; amount_cents: number | null; period: 'mensal' | 'bimestral' | 'trimestral' | 'anual' | 'variável'; estimate: boolean; payer: string | null; method: string | null; note: string | null; sort: number };
 export type Budget = { id: string; family_id: string; category: string; member_id: string | null; limit_cents: number; is_deleted: boolean; created_at: string };

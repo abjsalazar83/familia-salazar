@@ -1,4 +1,4 @@
-// fs-v48 — checklist de alcance: a simplificação da interface não retirou nada.
+// fs-v48/v49 — checklist de alcance: a simplificação da interface não retirou nada.
 // Cada funcionalidade tem de continuar a ter uma entrada (botão/linha/menu) e o ecrã que abre.
 import { describe, expect, it } from 'vitest';
 import app from '../App.tsx?raw';
@@ -10,8 +10,10 @@ import eventos from '../Eventos.tsx?raw';
 import dayone from '../DayOne.tsx?raw';
 import actions from './actions.ts?raw';
 import sw from '../../public/sw.js?raw';
+import plan from '../Plan.tsx?raw';
+import lista from '../Lista.tsx?raw';
 
-const SRC = { app, month, resumo, defs, menu, eventos, dayone, actions } as const;
+const SRC = { app, month, resumo, defs, menu, eventos, dayone, actions, plan, lista } as const;
 type F = keyof typeof SRC;
 // [funcionalidade, onde fica agora (para o relatório), provas: [ficheiro, texto que tem de existir]]
 const CHECK: [string, string, [F, string][]][] = [
@@ -28,6 +30,12 @@ const CHECK: [string, string, [F, string][]][] = [
   ['Histórico de acertos', 'Mês, fim da lista', [['month', 'histórico de acertos']]],
   ['Keep (nota do mês)', 'topo do Mês → Keep; menu «⋯» → Keep', [['app', "onClick={() => setPanel('lista')}><span className=\"ic\"><IcList /></span>Keep"], ['menu', "go: 'lista'"], ['month', "panel === 'lista' && <Lista"]]],
   ['Por confirmar (inbox)', 'Avisos → N por confirmar', [['month', '<Inbox ']]],
+  // fs-v49
+  ['Keep · Já acertado', 'Keep recebe os acertos', [['month', 'settlements={data.settlements}'], ['lista', 'keepText(exps, members, ym, alias, incomes, closes, settlements)']]],
+  ['Fechar o mês · Diferença / Já acertado / Falta', 'Saldar mês', [['plan', '<span>Diferença</span>'], ['plan', '<span>Já acertado</span>'], ['plan', '<b>Falta</b>'], ['plan', 'com contas certas']]],
+  ['Fechar o mês · antes de fechar', 'Saldar mês → antes de fechar', [['plan', 'closeChecklist('], ['plan', '<b>antes de fechar</b>']]],
+  ['Acerto avulso · Referente a', 'menu «⋯» → Acerto avulso', [['app', 'aria-label="Referente a"'], ['app', 'ref_ym: refYm']]],
+  ['Categoria duvidosa (aviso)', 'Avisos', [['month', '<CatWarn ']]],
   ['Lembretes (pagamentos, viagem, meio do mês)', 'Avisos', [['month', '<MonthCards ']]],
   ['Aviso do dia 1', 'Avisos', [['month', '<DayOne ']]],
   ['Eventos a decorrer', 'Avisos (toca → Resumo) e Resumo › mais', [['month', '<EventAlerts '], ['resumo', '<EventFolds ']]],

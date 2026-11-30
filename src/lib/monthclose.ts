@@ -13,8 +13,13 @@ export const nextYm = (ym: string) => addMonths(ym + '-01', 1).slice(0, 7);
 const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 export const mesNome = (ym: string) => MES[Number(ym.slice(5, 7)) - 1];
 
-export function closeMessage(ym: string, names: Record<string, string>, lists: Record<string, number>, c: CloseCalc, fmt: (c: number) => string) {
+export function closeMessage(ym: string, names: Record<string, string>, lists: Record<string, number>, c: CloseCalc, fmt: (c: number) => string, acertado = 0, gross?: CloseCalc) {
   const ls = Object.entries(lists).map(([k, v]) => `${names[k]}: ${fmt(v)}`).join(' · ');
+  // fs-v49: com acertos avulsos no mês, a mensagem diz a diferença, o que já foi acertado e só o que falta
+  if (acertado) {
+    const g = gross ?? c; const head = `Acerto de ${mesNome(ym)}: ${ls}. Diferença ${fmt(g.diff)} · já acertado ${fmt(Math.abs(acertado))}.`;
+    return c.debtor ? `${head} Falta ${names[c.debtor]} → ${names[c.creditor!]}: ${fmt(c.paid)} por MB WAY.` : `${head} Está tudo acertado 🙂`;
+  }
   if (!c.debtor) return `Acerto de ${mesNome(ym)}: ${ls}. Estamos quites 🙂`;
   return `Acerto de ${mesNome(ym)}: ${ls}. ${names[c.debtor]} → ${names[c.creditor!]}: ${fmt(c.paid)} por MB WAY.` +
     (c.carry > 0 ? ` Os ${fmt(c.carry)} que sobram passam para ${mesNome(nextYm(ym))} (linha «mês ${mesNome(ym)}»).` : '');

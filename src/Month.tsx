@@ -16,6 +16,7 @@ import { MonthCards } from './Remind';
 import { Inbox } from './Inbox';
 import { Faltam } from './Faltam';
 import { Lista } from './Lista';
+import { CatWarn } from './CatCheck';
 import { pendentes, type Pendente } from './lib/payments';
 import { EventAlerts } from './Eventos';
 import { VoiceButton } from './Voice';
@@ -56,6 +57,7 @@ export function Month(p: Ctx & PanelProps) {
           {s.to_member === me ? <button className="link" onClick={() => confirmS(s.id)}>Confirmar</button> : <span className="dim small">à espera</span>}
         </div>)}
         {!panel && <Faltam data={data} payments={pays} mutate={mutate} launch={launch} />}
+        {!panel && <CatWarn exps={data.expenses} from={from} mutate={mutate} />}
         <Inbox data={data} mutate={mutate} open={panel === 'rever'} toggle={() => setPanel(panel === 'rever' ? '' : 'rever')} />
         {!panel && <MonthCards data={data} extra={p.extra} go={(v) => (v === 'resumo' ? p.goResumo?.() : p.goFix?.(v))} />}
         {!panel && <EventAlerts data={data} extra={p.extra} go={() => p.goResumo?.()} />}
@@ -68,7 +70,7 @@ export function Month(p: Ctx & PanelProps) {
             voice={(g) => { setRc(null); setVc(g); setFx(null); p.openExpense(null); }} fromList={data.items.some((i) => i.bought && !i.archived_at) ? p.goList : undefined}
             fixas={fixasP} launch={launch} />}
       {panel === 'fechar' && <CloseMonth data={data} extra={p.extra} mutate={mutate} online={p.online} close={() => setPanel('')} />}
-      {panel === 'lista' && <Lista exps={data.expenses} members={data.members} incomes={data.incomes ?? []} closes={closes as never} close={() => setPanel('')} />}
+      {panel === 'lista' && <Lista exps={data.expenses} members={data.members} incomes={data.incomes ?? []} closes={closes as never} settlements={data.settlements} close={() => setPanel('')} />}
       <div className="segc" role="radiogroup" aria-label="Quem pagou">{([['tudo', 'Tudo'], ['eu', 'Eu'], ['outro', otherN]] as const).map(([k, l]) => <button key={k} role="radio" aria-checked={who === k} className={who === k ? 'on' : ''} onClick={() => setWho(k)}>{l}</button>)}</div>
       {panel === 'despesa' && p.editing && <div ref={(el) => { if (el && el.dataset.id !== p.editing!.id) { el.dataset.id = p.editing!.id; el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }}><ExpenseForm key={p.editing.id} {...p} close={() => setPanel('')} /></div>}
       <input className="search" type="search" inputMode="search" aria-label="Procurar movimento" placeholder="Procurar (ex.: mercadona, 80)" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -90,7 +92,7 @@ export function Month(p: Ctx & PanelProps) {
       {data.settlements.length > 0 && <details className="grp-d"><summary><h3 style={{ display: 'inline' }}>histórico de acertos · {data.settlements.length}</h3></summary><ul className="list">{data.settlements.map((s) => (
         <li key={s.id} className={'li pay-' + payerTone(data.members, s.from_member)}>
           <div className="grow"><div>{nameOf(data.members, s.from_member)} → {nameOf(data.members, s.to_member)} <Mark s={p.state[s.id]} /></div>
-            <div className="dim small">{ptDate(s.date)}{s.method ? ` · ${s.method}` : ''} · <span className={s.confirmed ? 'okt' : 'warn'}>{s.confirmed ? `confirmada${s.confirmed_at ? ' ' + ptDate(s.confirmed_at) : ''}` : 'por confirmar (não conta)'}</span></div></div>
+            <div className="dim small">{ptDate(s.date)}{s.method ? ` · ${s.method}` : ''}{s.ref_ym ? ` · ref. ${s.ref_ym.slice(5, 7)}/${s.ref_ym.slice(0, 4)}` : ''} · <span className={s.confirmed ? 'okt' : 'warn'}>{s.confirmed ? `confirmada${s.confirmed_at ? ' ' + ptDate(s.confirmed_at) : ''}` : 'por confirmar (não conta)'}</span></div></div>
           <span className="num">{eur(s.amount_cents)}</span>
           {!s.confirmed && s.to_member === me && <button onClick={() => confirmS(s.id)}>Confirmar recebido</button>}
         </li>))}</ul></details>}
