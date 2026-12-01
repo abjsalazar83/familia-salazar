@@ -1,6 +1,7 @@
--- v25 (PROPOSTA fs-v56 — NÃO APLICADA): rejeitar despesa, editar/anular acertos, fecho em sintonia com o acerto.
--- Só acrescenta colunas/funções; nada é apagado. Revert: ver migration_v25_revert.sql (em familia-salazar-private, fora do repositório).
--- NÃO testada num Postgres: correr primeiro num branch Supabase ou numa transação com ROLLBACK.
+-- v25 (fs-v56): rejeitar despesa, editar/anular acertos, fecho em sintonia com o acerto.
+-- ORDEM: aplicar ANTES de publicar a app fs-v56 (a app nova usa estas colunas). A app antiga (fs-v49) continua a funcionar depois desta migration.
+-- Só acrescenta colunas/funções; nada é apagado. Revert: revert_v25_2026-12-01.sql (em familia-salazar-private, fora do repositório).
+-- Testada em transação com rollback no Postgres real (ver relatório); idempotente (create or replace / if not exists).
 
 -- 1) Despesa rejeitada (contestada) pelo outro membro, com motivo ---------------------------------------------------------
 alter table public.expenses add column if not exists rejected_by uuid references public.family_members(id);
@@ -106,7 +107,12 @@ create or replace function public.sync_close_with_settlement()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare c record;
 begin
-  for c in select id, paid_cents, carry_cents, debtor, creditor from month_closes where settlement_id = new.id and not is_deleted loop
+  for c in select id, ym, family_id, paid_cents, carry_cents from month_closes where settlement_id = new.id and not is_deleted loop
+    -- a ordem dos meses não se parte: com um fecho posterior ativo, reabre-se primeiro esse (SQL de manutenção, sem sessão, não é travado)
+    if auth.uid() is not null and (new.is_deleted and not old.is_deleted or new.amount_cents is distinct from old.amount_cents)
+       and exists (select 1 from month_closes m where m.family_id = c.family_id and not m.is_deleted and m.ym > c.ym) then
+      raise exception 'Há meses seguintes já fechados: reabre-os primeiro';
+    end if;
     if new.is_deleted and not old.is_deleted then
       update month_closes set is_deleted = true where id = c.id;
     elsif new.amount_cents is distinct from old.amount_cents then

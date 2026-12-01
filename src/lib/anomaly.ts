@@ -34,7 +34,7 @@ export function monthTotals(exps: { category: string; amount_cents: number; date
 }
 
 /** Despesas partilhadas do mês: quantas confirmadas pelo outro membro. */
-export function confirmCount(exps: { date: string; is_deleted: boolean; type?: string; confirmed_by?: string | null }[], ym: string) {
+export function confirmCount(exps: { date: string; is_deleted: boolean; type?: string; confirmed_by?: string | null; rejected_by?: string | null }[], ym: string) {
   const xs = exps.filter((e) => !e.is_deleted && e.type === 'partilhada' && e.date?.startsWith(ym));
-  return { done: xs.filter((e) => e.confirmed_by).length, total: xs.length };
+  return { done: xs.filter((e) => e.confirmed_by).length, total: xs.length, rejected: xs.filter((e) => e.rejected_by && !e.confirmed_by).length };
 }

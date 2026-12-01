@@ -28,5 +28,5 @@ describe('monthTotals / confirmCount', () => {
   ];
   it('soma só partilhadas ativas', () => expect(monthTotals(e, '2026-10')).toEqual({ total: 6000, cats: { Casa: 1000, Lazer: 5000 }, extra: 5000 }));
   it('pode excluir extraordinárias', () => expect(monthTotals(e, '2026-10', true).total).toBe(1000));
-  it('conta confirmadas', () => expect(confirmCount(e, '2026-10')).toEqual({ done: 1, total: 2 }));
+  it('conta confirmadas', () => expect(confirmCount(e, '2026-10')).toEqual({ done: 1, total: 2, rejected: 0 }));
 });

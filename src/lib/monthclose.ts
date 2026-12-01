@@ -18,7 +18,8 @@ export function closeMessage(ym: string, names: Record<string, string>, lists: R
   // fs-v49: com acertos avulsos no mês, a mensagem diz a diferença, o que já foi acertado e só o que falta
   if (acertado) {
     const g = gross ?? c; const head = `Acerto de ${mesNome(ym)}: ${ls}. Diferença ${fmt(g.diff)} · já acertado ${fmt(Math.abs(acertado))}.`;
-    return c.debtor ? `${head} Falta ${names[c.debtor]} → ${names[c.creditor!]}: ${fmt(c.paid)} por MB WAY.` : `${head} Está tudo acertado 🙂`;
+    const tr = c.carry > 0 ? ` Os ${fmt(c.carry)} que sobram passam para ${mesNome(nextYm(ym))} (linha «mês ${mesNome(ym)}»).` : '';
+    return c.debtor ? `${head} Falta ${names[c.debtor]} → ${names[c.creditor!]}: ${fmt(c.paid)} por MB WAY.${tr}` : `${head} Está tudo acertado 🙂`;
   }
   if (!c.debtor) return `Acerto de ${mesNome(ym)}: ${ls}. Estamos quites 🙂`;
   return `Acerto de ${mesNome(ym)}: ${ls}. ${names[c.debtor]} → ${names[c.creditor!]}: ${fmt(c.paid)} por MB WAY.` +
@@ -37,4 +38,13 @@ export function refMonths(closes: { ym: string; is_deleted: boolean }[], today: 
   const out: string[] = []; let y = from > cur ? cur : from;
   while (y <= cur && out.length < 12) { out.push(y); const [a, m] = y.split('-').map(Number); y = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`; }
   return out.slice(-3);
+}
+
+/** fs-v56: não se fecha um mês com o anterior em aberto. Exceção: o primeiro mês (nenhum fecho ativo anterior). Devolve o motivo ou null. */
+export function closeBlock(ym: string, closes: { ym: string; is_deleted?: boolean }[] = []): string | null {
+  const act = closes.filter((c) => !c.is_deleted);
+  if (act.some((c) => c.ym === ym)) return null;
+  if (!act.some((c) => c.ym < ym)) return null;
+  const p = prevYm(ym);
+  return act.some((c) => c.ym === p) ? null : `Fecha primeiro ${mesNome(p)}: não se fecha um mês com o anterior em aberto.`;
 }

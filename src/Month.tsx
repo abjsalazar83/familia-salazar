@@ -8,12 +8,14 @@ import { payerTone, groupByCategory, nameOf } from './lib/view';
 import { confirmCount } from './lib/anomaly';
 import type { } from '@supabase/supabase-js';
 import { eur, ptDate, todayIso } from './lib/money';
-import { type Expense } from './lib/types';
+import { type Expense, type Settlement } from './lib/types';
 import { CloseMonth, paymentsOf } from './Plan';
 import { openFrom } from './lib/monthclose';
 import { DayOne } from './DayOne';
 import { MonthCards } from './Remind';
-import { Inbox } from './Inbox';
+import { Inbox, askReject } from './Inbox';
+import { CLEAR_REJECT, confirmPatch, planSettlementCancel } from './lib/acertos';
+import { mesNome } from './lib/monthclose';
 import { Faltam } from './Faltam';
 import { Lista } from './Lista';
 import { CatWarn } from './CatCheck';
@@ -22,18 +24,31 @@ import { EventAlerts } from './Eventos';
 import { VoiceButton } from './Voice';
 import type { VoiceGuess } from './lib/voice';
 import { ReceiptButton, type ReceiptResult } from './Receipt';
-import { type Ctx, type PanelProps, BalanceCard, SettleForm, ExpenseForm, ExpenseRow, Effect, Mark } from './App';
+import { type Ctx, type PanelProps, BalanceCard, SettleForm, SettleEdit, ExpenseForm, ExpenseRow, Effect, Mark } from './App';
 export function Month(p: Ctx & PanelProps) {
   const { data, panel, setPanel, mutate } = p; const me = data.me!.id;
   const [rc, setRc] = useState<ReceiptResult | null>(null); const [vc, setVc] = useState<VoiceGuess | null>(null); const [fx, setFx] = useState<Pendente | null>(null);
   const [showGone, setShowGone] = useState(false); const [who, setWho] = useState<'tudo' | 'eu' | 'outro'>('tudo');
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [editS, setEditS] = useState<Settlement | null>(null);
   const [q, setQ] = useState(''); const [incEdit, setIncEdit] = useState<SharedIncome | null>(null);
   const ym = todayIso().slice(0, 7); const incList = monthIncomes(data.incomes ?? [], ym).filter((i) => matchIncome(i, q)); const incN = incList.length;
   const from = openFrom([...(data.closes ?? []), ...(p.extra?.closes ?? [])]); const openE = data.expenses.filter((e) => q || !from || e.date >= from);
   const list = openE.filter((e) => (showGone || !e.is_deleted) && (who === 'tudo' || (who === 'eu' ? e.paid_by === me : e.paid_by !== me)) && matchExpense(e, q));
   const confirmS = (id: string) => mutate('Liquidação confirmada.', 'settlements', 'patch', id, { confirmed: true, confirmed_at: new Date().toISOString() });
-  const confirmE = (e: Expense) => mutate(e.confirmed_by ? 'Confirmação retirada.' : 'Valor confirmado.', 'expenses', 'patch', e.id, e.confirmed_by ? { confirmed_by: null, confirmed_at: null } : { confirmed_by: me, confirmed_at: new Date().toISOString() });
+  // ✓/○: confirmar · retirar a minha confirmação · retirar a minha rejeição (a rejeição própria é pelo ✗ da linha)
+  const confirmE = (e: Expense) => e.rejected_by && !e.confirmed_by ? mutate('Rejeição retirada: fica «por confirmar».', 'expenses', 'patch', e.id, { ...CLEAR_REJECT })
+    : mutate(e.confirmed_by ? 'Confirmação retirada.' : 'Valor confirmado.', 'expenses', 'patch', e.id, e.confirmed_by ? { confirmed_by: null, confirmed_at: null } : confirmPatch(e, me, new Date().toISOString()));
+  const rejectE = (e: Expense) => askReject(e, me, mutate);
+  /** Anular = soft delete. Confirmado → confirmação extra. Ligado a um fecho → o fecho é anulado também (mês reaberto). */
+  const cancelS = async (s: Settlement) => {
+    const pl = planSettlementCancel(s, [...(data.closes ?? []), ...(p.extra?.closes ?? [])]);
+    if (pl.error) return alert(pl.error);
+    if (!confirm(`Anular o acerto de ${eur(s.amount_cents)} (${ptDate(s.date)})? Fica no histórico como anulado.${pl.reopens ? ` Reabre o fecho de ${mesNome(pl.reopens)}.` : ''}`)) return;
+    if (pl.extraConfirm && !confirm('Este acerto já foi confirmado como recebido. Anular mesmo? O valor volta a contar como em dívida.')) return;
+    const ok = await mutate('Acerto anulado.', 'settlements', 'patch', s.id, pl.settlementPatch);
+    if (ok && pl.closeId) await mutate(`${mesNome(pl.reopens!)} reaberto.`, 'month_closes', 'patch', pl.closeId, pl.closePatch);
+  };
   const otherM = data.members.find((m) => m.id !== me); const otherN = otherM?.display_name ?? 'Outro';
   const groups = groupByCategory(list, me);
   const cc = confirmCount(data.expenses, ym);
@@ -58,7 +73,7 @@ export function Month(p: Ctx & PanelProps) {
         </div>)}
         {!panel && <Faltam data={data} payments={pays} mutate={mutate} launch={launch} />}
         {!panel && <CatWarn exps={data.expenses} from={from} mutate={mutate} />}
-        <Inbox data={data} mutate={mutate} open={panel === 'rever'} toggle={() => setPanel(panel === 'rever' ? '' : 'rever')} />
+        <Inbox data={data} mutate={mutate} open={panel === 'rever'} toggle={() => setPanel(panel === 'rever' ? '' : 'rever')} onEdit={(e) => p.openExpense(e)} />
         {!panel && <MonthCards data={data} extra={p.extra} go={(v) => (v === 'resumo' ? p.goResumo?.() : p.goFix?.(v))} />}
         {!panel && <EventAlerts data={data} extra={p.extra} go={() => p.goResumo?.()} />}
       </section>
@@ -82,19 +97,23 @@ export function Month(p: Ctx & PanelProps) {
           <button className={'grp-h' + (g.payers.length === 1 ? ' pay-' + payerTone(data.members, g.payers[0]) : ' pay-mix')} aria-expanded={isOpen} onClick={() => setOpen({ ...open, [g.category]: !open[g.category] })}>
             <span className="chev" aria-hidden>›</span><span className="grow grp-t"><span><span className="cb-i" aria-hidden="true"><IcCat cat={g.category} /></span>{g.category}</span><span className="dim num"><span className="grp-n"> · {g.items.length}</span> · {eur(g.total)}</span></span><Effect c={g.effect} />
           </button>
-          <div className="grp-b"><div><ul className="list">{g.items.map((e) => <ExpenseRow key={e.id} e={e} ms={data.members} s={p.state[e.id]} me={me} onConfirm={confirmE} onEdit={() => p.openExpense(e)} />)}</ul></div></div>
+          <div className="grp-b"><div><ul className="list">{g.items.map((e) => <ExpenseRow key={e.id} e={e} ms={data.members} s={p.state[e.id]} me={me} onConfirm={confirmE} onReject={rejectE} onEdit={() => p.openExpense(e)} />)}</ul></div></div>
         </section>; })}
         {incN > 0 && <section className={'grp' + ((open['+'] || q.trim()) ? ' open' : '')}>
           <button className="grp-h pay-mix" aria-expanded={!!open['+']} onClick={() => setOpen({ ...open, '+': !open['+'] })}><span className="chev" aria-hidden>›</span><span className="grow grp-t"><span>+ Receitas partilhadas</span><span className="dim num"><span className="grp-n"> · {incN}</span> · +{eur(incList.reduce((a, i) => a + (i.amount_cents ?? 0), 0))}</span></span></button>
           <div className="grp-b"><div><ul className="list"><IncomeRows list={incList} data={data} mutate={mutate} state={p.state} me={me} onEdit={(i) => { setIncEdit(i); setPanel('receita'); }} /></ul></div></div>
         </section>}</div> : <p className="dim">Sem movimentos.</p>}
       <label className="check small dim"><input type="checkbox" checked={showGone} onChange={(e) => setShowGone(e.target.checked)} /> mostrar retiradas</label>
-      {data.settlements.length > 0 && <details className="grp-d"><summary><h3 style={{ display: 'inline' }}>histórico de acertos · {data.settlements.length}</h3></summary><ul className="list">{data.settlements.map((s) => (
-        <li key={s.id} className={'li pay-' + payerTone(data.members, s.from_member)}>
-          <div className="grow"><div>{nameOf(data.members, s.from_member)} → {nameOf(data.members, s.to_member)} <Mark s={p.state[s.id]} /></div>
+      {(data.settlements.length > 0 || (showGone && (data.goneSettlements ?? []).length > 0)) && <details className="grp-d"><summary><h3 style={{ display: 'inline' }}>histórico de acertos · {data.settlements.length}</h3></summary>
+        {editS && <SettleEdit data={data} extra={p.extra} s={editS} mutate={mutate} close={() => setEditS(null)} />}
+        <ul className="list">{[...data.settlements, ...(showGone ? data.goneSettlements ?? [] : [])].sort((a, b) => String(b.date).localeCompare(String(a.date))).map((s) => (
+        <li key={s.id} className={'li pay-' + payerTone(data.members, s.from_member) + (s.is_deleted ? ' gone' : '')}>
+          <div className="grow"><div>{nameOf(data.members, s.from_member)} → {nameOf(data.members, s.to_member)}{s.is_deleted && ' (anulado)'} <Mark s={p.state[s.id]} /></div>
             <div className="dim small">{ptDate(s.date)}{s.method ? ` · ${s.method}` : ''}{s.ref_ym ? ` · ref. ${s.ref_ym.slice(5, 7)}/${s.ref_ym.slice(0, 4)}` : ''} · <span className={s.confirmed ? 'okt' : 'warn'}>{s.confirmed ? `confirmada${s.confirmed_at ? ' ' + ptDate(s.confirmed_at) : ''}` : 'por confirmar (não conta)'}</span></div></div>
           <span className="num">{eur(s.amount_cents)}</span>
-          {!s.confirmed && s.to_member === me && <button onClick={() => confirmS(s.id)}>Confirmar recebido</button>}
+          {!s.is_deleted && !s.confirmed && s.to_member === me && <button onClick={() => confirmS(s.id)}>Confirmar recebido</button>}
+          {!s.is_deleted && <button aria-label="Editar acerto" onClick={() => setEditS(s)}>Editar</button>}
+          {!s.is_deleted && <button className="danger" aria-label="Anular acerto" onClick={() => cancelS(s)}>Anular</button>}
         </li>))}</ul></details>}
     </>
   );

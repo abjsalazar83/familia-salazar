@@ -1,5 +1,5 @@
-import { IcCheck, IcDots, IcSwap, IcList, IcCalendar, IcCart, IcRepeat, IcChart, IcBook, IcCat } from './Icons';
-const APP_V = 'fs-v49';
+import { IcX, IcPen, IcCheck, IcDots, IcSwap, IcList, IcCalendar, IcCart, IcRepeat, IcChart, IcBook, IcCat } from './Icons';
+const APP_V = 'fs-v56';
 import { settlementEffect, payerTone, nameOf } from './lib/view';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -7,7 +7,7 @@ import { supabase } from './lib/supabase';
 import { useFamily, useOnline, type FamilyData } from './lib/useFamily';
 import { calculateHouseholdBalance, splitEqual } from './lib/balance';
 import { eur, parseCents, centsToInput, ptDate, todayIso } from './lib/money';
-import { CATS, type Budget, type Expense, type Member } from './lib/types';
+import { CATS, type Budget, type Expense, type Member, type Settlement } from './lib/types';
 import { useExtra, Money, type Extra } from './Plan';
 import { openFrom, refMonths } from './lib/monthclose';
 import type { VoiceGuess } from './lib/voice';
@@ -21,6 +21,7 @@ import { activeChips, allEvents } from './lib/events';
 import { suggestCategory } from './lib/categories';
 import { disableLock, lockEnabled, shouldLock, unlock } from './lib/lock';
 import { uuid, type Mutate, type Op, type Table } from './lib/outbox';
+import { closeOfSettlement, editClearsReject, planSettlementEdit } from './lib/acertos';
 import { readStoredSession } from './lib/session';
 import { Month } from './Month';
 import { Bills, type FixView } from './Fixas';
@@ -362,7 +363,7 @@ export function ExpenseForm({ data, mutate, extra, editing, close, receipt, voic
     if (editing && (Object.keys(row) as (keyof typeof row)[]).every((k) => JSON.stringify(row[k] ?? null) === JSON.stringify((editing as Record<string, unknown>)[k] ?? null))) {
       setBusy(false); setErr('Não alteraste nada. Muda um campo ou carrega em Cancelar.'); return;
     }
-    const ok = editing ? await mutate(`«${row.description}» atualizada.`, 'expenses', 'patch', id, row)
+    const ok = editing ? await mutate(`«${row.description}» atualizada.`, 'expenses', 'patch', id, { ...row, ...editClearsReject(editing, row) })
       : await mutate(fixa ? `${fixa.p.name} lançado.` : 'Despesa registada.', 'expenses', 'create', id, { id, family_id: me.family_id, ...row, ...(fixa ? { payment_id: fixa.p.id, payment_due: fixa.date } : {}), is_deleted: false, created_at: new Date().toISOString() });
     if (ok && !editing && fixa) await mutate('Fixa marcada como lançada.', 'payments', 'patch', fixa.p.id, { last_posted: fixa.date, expense_id: id });
     setBusy(false);
@@ -476,22 +477,62 @@ export function SettleForm({ data, mutate, close, extra }: Ctx & { close: () => 
   );
 }
 
+/** fs-v56 — editar um acerto (valor, data, método, «referente a»). Ligado a um fecho: o fecho acompanha (o resto transita). Confirmado por outro: volta a «por confirmar». */
+export function SettleEdit({ data, extra, s, mutate, close }: { data: FamilyData; extra: Extra; s: Settlement; mutate: Mutate; close: () => void }) {
+  const closes = [...(data.closes ?? []), ...(extra?.closes ?? []).filter((c) => !(data.closes ?? []).some((d) => d.id === c.id))].filter((c) => !c.is_deleted);
+  const link = closeOfSettlement(s, closes); const me = data.me!;
+  const [amount, setAmount] = useState(centsToInput(s.amount_cents)); const [date, setDate] = useState(String(s.date).slice(0, 10)); const [method, setMethod] = useState(s.method ?? '');
+  const base = s.ref_ym ?? String(s.date).slice(0, 7); const refs = [...new Set([...refMonths(closes, todayIso()), base])].sort();
+  const [refYm, setRefYm] = useState(base); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const plan = planSettlementEdit(s, { amount_cents: parseCents(amount) ?? 0, date, method, ref_ym: refYm }, me.user_id, closes);
+  const save = async () => {
+    setErr('');
+    if (plan.error) return setErr(plan.error);
+    if (plan.none) return setErr('Não alteraste nada.');
+    setBusy(true);
+    const ok = await mutate(plan.resets ? 'Acerto atualizado: o outro tem de confirmar outra vez.' : 'Acerto atualizado.', 'settlements', 'patch', s.id, plan.patch);
+    if (ok && link && plan.closePatch) await mutate(`Fecho de ${MESL[Number(link.ym.slice(5, 7)) - 1]} atualizado.`, 'month_closes', 'patch', link.id, plan.closePatch);
+    setBusy(false); if (ok) close();
+  };
+  return (
+    <div className="form">
+      <h2>editar acerto</h2>
+      <p className="dim small">{nameOf(data.members, s.from_member)} → {nameOf(data.members, s.to_member)}. Para mudar quem paga a quem, anula e cria outro.</p>
+      <Field label="Quanto? (€)"><input className="num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+      {link ? <p className="dim small">Ligado ao fecho de {MESL[Number(link.ym.slice(5, 7)) - 1]}: o fecho acompanha o valor e o que sobra transita para o mês seguinte.</p>
+        : <><span className="lab">Referente a</span><div className="seg" role="radiogroup" aria-label="Referente a">{refs.map((y) => <button key={y} role="radio" aria-checked={refYm === y} className={refYm === y ? 'pri' : ''} onClick={() => setRefYm(y)}>{MESL[Number(y.slice(5, 7)) - 1]}</button>)}</div></>}
+      <Field label="Data"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+      <Field label="Nota / método (opcional)"><input value={method} maxLength={40} onChange={(e) => setMethod(e.target.value)} placeholder="MB WAY, transferência, numerário…" /></Field>
+      {plan.resets && <p className="warn small">Este acerto já estava confirmado: ao mudar o valor, o outro tem de confirmar outra vez.</p>}
+      {err && <p className="err" role="alert">{err}</p>}
+      <div className="row"><button className="pri" disabled={busy} onClick={save}>{busy ? 'A guardar…' : 'Guardar'}</button><button onClick={close} disabled={busy}>Cancelar</button></div>
+    </div>
+  );
+}
+
 export function Confirm({ e, ms, me, onToggle }: { e: Expense; ms: Member[]; me: string; onToggle?: (e: Expense) => void }) {
   if (e.type !== 'partilhada' || e.is_deleted) return null;
-  const ok = !!e.confirmed_by; const can = me !== e.paid_by && (!ok || e.confirmed_by === me);
+  const ok = !!e.confirmed_by; const rej = !ok && !!e.rejected_by;
+  if (rej) { const mine = e.rejected_by === me; const label = `Rejeitada por ${nameOf(ms, e.rejected_by!)}: ${e.reject_reason ?? ''}${mine ? ' · tocar para retirar a rejeição' : ''}`;
+    return <button className="cf bad" aria-label={label} title={label} disabled={!mine || !onToggle} onClick={() => onToggle?.(e)}>✗</button>; }
+  const can = me !== e.paid_by && (!ok || e.confirmed_by === me);
   const label = ok ? `Confirmada por ${nameOf(ms, e.confirmed_by!)}${can ? ' · tocar para retirar' : ''}` : can ? 'Confirmar este valor' : `Por confirmar pelo outro membro`;
   return <button className={'cf' + (ok ? ' on' : '')} aria-label={label} title={label} disabled={!can || !onToggle} onClick={() => onToggle?.(e)}>{ok ? '✓' : '○'}</button>;
 }
 
-export function ExpenseRow({ e, ms, onEdit, s, me, onConfirm }: { e: Expense; ms: Member[]; onEdit?: () => void; s?: 'pending' | 'failed'; me?: string; onConfirm?: (e: Expense) => void }) {
+export function ExpenseRow({ e, ms, onEdit, s, me, onConfirm, onReject }: { e: Expense; ms: Member[]; onEdit?: () => void; s?: 'pending' | 'failed'; me?: string; onConfirm?: (e: Expense) => void; onReject?: (e: Expense) => void }) {
+  // ✗ «rejeitar valor»: quem não pagou, numa despesa partilhada por confirmar ou confirmada por si (não rejeitada)
+  const canReject = !!me && !!onReject && e.type === 'partilhada' && !e.is_deleted && me !== e.paid_by && !e.rejected_by && (!e.confirmed_by || e.confirmed_by === me);
   return (
     <li id={'e-' + e.id} className={'li pay-' + payerTone(ms, e.paid_by) + (e.is_deleted ? ' gone' : '')}>
       {me && <Confirm e={e} ms={ms} me={me} onToggle={onConfirm} />}
       <div className="grow"><div>{e.description}{e.is_deleted && ' (retirada)'}{e.extraordinary && <span className="warn small"> · extraordinária</span>} <Mark s={s} /></div>
         <div className="dim small">{ptDate(e.date)} · {e.category} · pagou {nameOf(ms, e.paid_by)} · {e.type === 'pessoal' ? 'pessoal' : e.split_mode === '50/50' ? 'partilhada 50/50' : 'partilhada (personalizada)'}</div>
-        {e.reason && <div className="small warn">razão: {e.reason}</div>}</div>
+        {e.reason && <div className="small warn">razão: {e.reason}</div>}
+        {e.rejected_by && !e.confirmed_by && <div className="small warn">rejeitada por {nameOf(ms, e.rejected_by)}: {e.reject_reason}</div>}</div>
       {me ? <Effect c={settlementEffect(e, me)} total={e.amount_cents} /> : <span className="num">{eur(e.amount_cents)}</span>}
       {e.receipt_path && <button className="link" aria-label="Ver talão" onClick={() => openReceipt(e.receipt_path!)}>🧾</button>}
+      {canReject && <button className="rej" aria-label={`Rejeitar valor de ${e.description}`} title="Rejeitar valor" onClick={() => onReject!(e)}><IcX /></button>}
       {onEdit && !e.is_deleted && <button onClick={onEdit} aria-label={`Editar ${e.description}`}>Editar</button>}
     </li>
   );

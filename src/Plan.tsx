@@ -8,7 +8,8 @@ import { eur, parseCents, centsToInput, todayIso, ptDate } from './lib/money';
 import { CATS } from './lib/types';
 import { hasV7, monthlyTotals, porLancar, postExpense, closeMessage, halvedLists, pendentes, mesNome, monthlyEq, nextYm, prevYm, savings, upcoming, type Income, type MonthClose, type Payment, type Period, type Settings } from './lib/plan';
 import { uuid, type Mutate } from './lib/outbox';
-import { monthTransfers, remainingOf } from './lib/settle';
+import { MBWAY_MAX, monthTransfers, remainingOf } from './lib/settle';
+import { closeBlock } from './lib/monthclose';
 import { closeChecklist } from './lib/closecheck';
 import { catOkIds } from './lib/categories';
 
@@ -207,14 +208,18 @@ export function CloseMonth({ data, extra, mutate, online, close }: { data: Famil
   const [ym, setYm] = useState(() => (closed.has(prevYm(cur)) ? cur : prevYm(cur)));
   const base = useMemo(() => halvedLists(ids, data.expenses, ym, data.incomes ?? []), [ids.join(), data.expenses, data.incomes, ym]);
   const carryIn = allCloses.find((c) => c.ym === prevYm(ym) && c.carry_cents > 0);
-  const [over, setOver] = useState<Record<string, string>>({});
+  const [over, setOver] = useState<Record<string, string>>({}); const [payRaw, setPayRaw] = useState('');
   const [step, setStep] = useState<'rever' | 'pagar'>('rever'); const [err, setErr] = useState(''); const [copied, setCopied] = useState(false);
   const [seen, setSeen] = useState<string>('');
-  useEffect(() => { setOver({}); setStep('rever'); setSeen(''); }, [ym]);
+  useEffect(() => { setOver({}); setPayRaw(''); setStep('rever'); setSeen(''); }, [ym]);
   const lists = Object.fromEntries(ids.map((id) => { const o = over[id]; const v = o != null && o.trim() !== '' ? parseCents(o) ?? 0 : base[id] + (carryIn?.creditor === id ? carryIn.carry_cents : 0); return [id, v]; }));
   const links = allCloses.map((c) => ({ ym: c.ym, settlement_id: c.settlement_id, is_deleted: c.is_deleted }));
   const trs = monthTransfers(data.settlements, ym, links);
-  const c = remainingOf(lists, trs.done);
+  // fs-v56: pagamento parcial. Vazio = paga tudo; menor = o resto transita (carry_cents) para o mês seguinte.
+  const payParsed = payRaw.trim() === '' ? null : parseCents(payRaw);
+  const payBad = payRaw.trim() !== '' && payParsed === null;
+  const c = remainingOf(lists, trs.done, payBad ? null : payParsed);
+  const block = closeBlock(ym, allCloses);
   const text = closeMessage(ym, names, lists, c, eur, trs.done.length ? c.acertado || 0 : 0, c.gross);
   const already = closed.has(ym);
   const pays = paymentsOf(data, extra);
@@ -223,18 +228,21 @@ export function CloseMonth({ data, extra, mutate, online, close }: { data: Famil
     const fx = pendentes(pays, data.expenses as never, today).filter((x) => x.date <= end).map((x) => ({ id: x.p.id, name: x.p.name, date: x.date, amount: x.amount }));
     const cem = upcoming(pays, today).filter((u) => u.p.split === 'outro100' && u.p.kind !== 'pessoal' && u.date && u.date > today && u.date <= end)
       .map((u) => { const payer = u.p.owner_member; const who = ids.find((m) => m !== payer); return { id: u.p.id, name: u.p.name, date: u.date!, amount: u.amount, who: who ? names[who] : '' }; });
-    return closeChecklist({ ym, expenses: data.expenses as never, incomes: (data.incomes ?? []) as never, settlements: data.settlements, fixas: fx, cem, catOk: catOkIds() });
-  }, [ym, pays, data.expenses, data.incomes, data.settlements, today]);
+    return closeChecklist({ closes: allCloses, ym, expenses: data.expenses as never, incomes: (data.incomes ?? []) as never, settlements: data.settlements, fixas: fx, cem, catOk: catOkIds() });
+  }, [ym, pays, data.expenses, data.incomes, data.settlements, today, allCloses.map((k) => k.ym).join()]);
   const share = async () => {
     try { if (navigator.share) { await navigator.share({ text }); return; } } catch { /* cancelado */ }
     try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setErr('Não consegui copiar; seleciona o texto.'); }
   };
   /** Fecha o mês pela fila local (funciona sem rede). Quem paga regista «já paguei» (fica por confirmar); quem recebe confirma. */
   const paid = async () => {
+    if (block) return setErr(block);
+    if (payBad) return setErr('Valor a pagar inválido (ex.: 500,00).');
     const cc = confirmCount(data.expenses, ym);
-    if (cc.done < cc.total && !confirm(`Há ${cc.total - cc.done} de ${cc.total} despesas de ${mesNome(ym)} por confirmar. Fechar mesmo assim?`)) return;
+    if (cc.done < cc.total && !confirm(`Há ${cc.total - cc.done} de ${cc.total} despesas de ${mesNome(ym)} por confirmar${cc.rejected ? ` (${cc.rejected} rejeitadas)` : ''}. Fechar mesmo assim?`)) return;
     const receiver = c.creditor === me;
-    if (!confirm(c.debtor ? (receiver ? `Confirmas que recebeste ${eur(c.paid)} de ${names[c.debtor]} e queres fechar ${mesNome(ym)}?` : `Confirmas que já enviaste ${eur(c.paid)} a ${names[c.creditor!]}? Fica por confirmar até ${names[c.creditor!]} confirmar.`) : `Fechar ${mesNome(ym)} com contas certas?`)) return;
+    const resto = c.carry > 0 ? ` Os restantes ${eur(c.carry)} transitam para ${mesNome(nextYm(ym))}.` : '';
+    if (!confirm(c.debtor ? (receiver ? `Confirmas que recebeste ${eur(c.paid)} de ${names[c.debtor]} e queres fechar ${mesNome(ym)}?${resto}` : `Confirmas que já enviaste ${eur(c.paid)} a ${names[c.creditor!]}? Fica por confirmar até ${names[c.creditor!]} confirmar.${resto}`) : `Fechar ${mesNome(ym)} com contas certas?`)) return;
     setErr(''); const fid = data.me!.family_id; let sid: string | null = null; const now = new Date().toISOString();
     if (c.debtor && c.paid > 0) {
       sid = uuid();
@@ -243,13 +251,13 @@ export function CloseMonth({ data, extra, mutate, online, close }: { data: Famil
     }
     const cid = uuid();
     const ja = trs.done.length ? Math.abs(c.acertado) : 0;
-    const ok = await mutate(`${mesNome(ym)} fechado.`, 'month_closes', 'create', cid, { id: cid, family_id: fid, ym, creditor: c.creditor, debtor: c.debtor, diff_cents: c.gross.diff, paid_cents: c.paid, carry_cents: 0, settlement_id: sid, is_deleted: false, closed_at: now, created_at: now,
+    const ok = await mutate(`${mesNome(ym)} fechado.`, 'month_closes', 'create', cid, { id: cid, family_id: fid, ym, creditor: c.creditor, debtor: c.debtor, diff_cents: c.gross.diff, paid_cents: c.paid, carry_cents: c.carry, settlement_id: sid, is_deleted: false, closed_at: now, created_at: now,
       lists: { ...Object.fromEntries(Object.entries(lists).map(([k, v]) => [names[k], v])), ...(carryIn ? { [`mês ${mesNome(prevYm(ym))}`]: carryIn.carry_cents } : {}), ...(ja ? { 'já acertado': ja } : {}) } });
     if (!ok) return setErr('O acerto ficou registado, mas o fecho não: tenta outra vez.');
     close();
   };
   if (extra.missing) return <div className="form"><p className="dim">Falta correr migration_v6.sql no Supabase para fechar meses.</p><button onClick={close}>fechar</button></div>;
-  const nWarn = checks.filter((k) => k.tone === 'warn').length;
+  const nWarn = checks.filter((k) => k.tone === 'warn' || k.tone === 'block').length;
   return (
     <section className="form sheet">
       <div className="row between"><h2>Saldar mês</h2><button className="link" onClick={close}>cancelar</button></div>
@@ -258,8 +266,8 @@ export function CloseMonth({ data, extra, mutate, online, close }: { data: Famil
       {!already && <details className="chk" open={nWarn > 0}>
         <summary><b>antes de fechar</b> <span className={nWarn ? 'warn small' : 'ok small'}>{nWarn ? `${nWarn} ${nWarn === 1 ? 'ponto' : 'pontos'} a rever` : 'tudo em ordem'}</span></summary>
         <ul className="list chk-l">{checks.map((k) => <li key={k.key} className={'li chk-' + k.tone}>
-          <span className="chk-i" aria-hidden="true">{k.tone === 'ok' ? '✓' : k.tone === 'warn' ? '⚠' : 'ℹ'}</span>
-          <span className="grow">{k.n} {k.label}
+          <span className="chk-i" aria-hidden="true">{k.tone === 'ok' ? '✓' : k.tone === 'warn' ? '⚠' : k.tone === 'block' ? '⛔' : 'ℹ'}</span>
+          <span className="grow">{k.tone === 'block' ? '' : k.n + ' '}{k.label}
             {seen === k.key && k.rows.length > 0 && <span className="dim small block">{k.rows.map((r) => <span key={r.id} className="block">{r.date ? ptDate(r.date) + ' · ' : ''}{r.text}{r.cents != null ? ' · ' + eur(r.cents) : ''}</span>)}</span>}</span>
           {k.rows.length > 0 && <button className="link small" aria-expanded={seen === k.key} onClick={() => setSeen(seen === k.key ? '' : k.key)}>{seen === k.key ? 'esconder' : 'ver'}</button>}
         </li>)}</ul>
@@ -277,12 +285,22 @@ export function CloseMonth({ data, extra, mutate, online, close }: { data: Famil
         </div>}
         {c.debtor ? <><div className="dim small">{names[c.debtor]} → {names[c.creditor!]}</div><Money c={c.paid} className="big" /><div className="dim small">por MB WAY</div></>
           : <div className="t2">{trs.done.length ? 'Já está tudo acertado' : 'Contas certas'}</div>}
+        {c.debtor && c.carry > 0 && <div className="warn small">Transita para {mesNome(nextYm(ym))}: {eur(c.carry)}</div>}
       </div>
+      {!already && c.debtor && step === 'pagar' && <div className="pay-now">
+        <label className="fld"><span>pagar agora (€)</span><input className="num" inputMode="decimal" aria-label="Valor a pagar agora" placeholder={centsToInput(c.paid + c.carry)} value={payRaw} onChange={(e) => setPayRaw(e.target.value)} /></label>
+        <div className="row small">
+          {(c.paid + c.carry) > MBWAY_MAX && <button className="link" onClick={() => setPayRaw(centsToInput(MBWAY_MAX))}>máx. MB WAY {eur(MBWAY_MAX)}</button>}
+          {payRaw.trim() !== '' && <button className="link" onClick={() => setPayRaw('')}>pagar tudo</button>}
+        </div>
+        <p className="dim small">{payBad ? 'Valor inválido.' : c.carry > 0 ? `O resto (${eur(c.carry)}) fica como «mês ${mesNome(ym)}» na lista de ${mesNome(nextYm(ym))}.` : 'Se pagares menos do que falta, o resto passa para o mês seguinte.'}</p>
+      </div>}
+      {block && !already && <p className="err small" role="alert">{block}</p>}
       {trs.pending.length > 0 && <p className="warn small">⚠ {trs.pending.length} acerto{trs.pending.length > 1 ? 's' : ''} por confirmar ({trs.pending.map((s) => eur(s.amount_cents)).join(', ')}): não desconta{trs.pending.length > 1 ? 'm' : ''} até {trs.pending.length > 1 ? 'serem confirmados' : 'ser confirmado'}.</p>}
       <p className="msg small">{text}</p>
       <div className="row"><button onClick={share}>{copied ? 'copiado ✓' : 'copiar / partilhar com a Ana'}</button></div>
-      {step === 'rever' ? <button className="pri wide" disabled={already} onClick={() => setStep('pagar')}>continuar</button>
-        : <button className="pri wide" disabled={already} onClick={paid}>{!c.debtor ? `fechar ${mesNome(ym)} com contas certas` : c.creditor === me ? `recebi · fechar ${mesNome(ym)}` : `já paguei · fechar ${mesNome(ym)}`}</button>}
+      {step === 'rever' ? <button className="pri wide" disabled={already || !!block} onClick={() => setStep('pagar')}>continuar</button>
+        : <button className="pri wide" disabled={already || !!block || payBad} onClick={paid}>{!c.debtor ? `fechar ${mesNome(ym)} com contas certas` : c.creditor === me ? `recebi · fechar ${mesNome(ym)}` : `já paguei · fechar ${mesNome(ym)}`}</button>}
       {err && <p className="err small">{err}</p>}
       <p className="dim small">A app não envia nada: tu fazes o MB WAY e partilhas a mensagem.</p>
     </section>

@@ -83,8 +83,8 @@ describe('regra única: Keep = Fechar o mês', () => {
     const r0 = remainingOf(lists, [T('n', 'b', 'a', 4500, '2026-11-23')]); expect(r0.debtor).toBeNull();
     expect(closeMessage('2026-11', { a: 'António', b: 'Ana' }, lists, r0, eur, r0.acertado, r0.gross)).toMatch(/Está tudo acertado/);
   });
-  it('o fecho guarda carry 0 e ref_ym; a migração só acrescenta', () => {
-    expect(plan).toContain('carry_cents: 0'); expect(plan).toContain('ref_ym: ym');
+  it('o fecho guarda o resto (carry; 0 sem pagamento parcial) e ref_ym; a migração só acrescenta', () => {
+    expect(plan).toContain('carry_cents: c.carry'); expect(plan).toContain('ref_ym: ym');
     expect(mig).toMatch(/add column if not exists ref_ym/); expect(mig).not.toMatch(/drop |delete |update /i);
   });
   it('«referente a»: começa no mês em aberto', () => {

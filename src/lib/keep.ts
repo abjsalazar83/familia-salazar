@@ -7,6 +7,7 @@
 // fs-v49: os acertos (transferências) não entram nos blocos; aparecem por inteiro em «Já acertado», depois da conta da diferença.
 import { otherShare } from './income';
 import { isCloseOf, monthTransfers, owedToPayer, type MonthTransfer, type SettleExpense } from './settle';
+const nextYm = (ym: string) => { const [y, m] = ym.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
 const prevYm = (ym: string) => { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 type Exp = { id?: string; amount_cents: number; description: string; paid_by: string; type: string; date: string; is_deleted: boolean; review?: string | null; created_at?: string; shares?: Record<string, number> | null };
@@ -90,6 +91,8 @@ export function keepText(exps: Exp[], ms: Mem[], ym: string, alias = 'Bruno', in
       out.push('Já acertado', ...k.done.map((x) => x.line), '',
         `${keepTotal(k.d, ' ')}${k.paid >= 0 ? '-' : '+'}${keepTotal(Math.abs(k.paid), ' ')}=${keepTotal(k.falta, ' ')} euros`, '', keepVerdictAfter(bs, k.d, k.paid));
     } else out.push(keepVerdict(bs));
+    const tr = closes.find((c) => !c.is_deleted && c.ym === ym && c.carry_cents > 0);
+    if (tr) out.push('', `${keepTotal(tr.carry_cents, ' ')} € transitam para ${keepMonth(nextYm(ym)).split(' ')[0].toLowerCase()} (linha «mês ${keepMonth(ym).split(' ')[0].toLowerCase()}»).`);
     if (k.pending.length) out.push('', 'Por confirmar (não conta)', ...k.pending.map((x) => x.line));
   }
   return out.join('\n');

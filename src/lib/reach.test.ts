@@ -55,6 +55,11 @@ const CHECK: [string, string, [F, string][]][] = [
   ['Avisos e notificações', 'menu «⋯» → Avisos e notificações', [['menu', "go: 'defs-avisos'"], ['defs', 'id="defs-avisos"'], ['defs', '<NotifySettings ']]],
   ['Aparelho, família, sessão', 'menu «⋯» → Família, aparelho e sessão', [['menu', "go: 'defs-aparelho'"], ['defs', 'id="defs-aparelho"'], ['defs', '<Lock />'], ['defs', '<ListaAlias '], ['defs', '<Screen />'], ['defs', 'convite'], ['defs', 'terminar sessão']]],
   ['Separadores', 'barra de baixo (como antes)', [['app', "tab === 'compras'"], ['app', "tab === 'receitas'"], ['app', "tab === 'fixas'"], ['app', "tab === 'resumo'"]]],
+  // fs-v56
+  ['Rejeitar valor (com motivo)', 'Avisos → N por confirmar → ✗; Mês → ✗ na linha da despesa', [['month', 'onReject={rejectE}'], ['month', '<Inbox '], ['app', 'Rejeitar valor de']]],
+  ['Editar e anular acertos', 'Mês › histórico de acertos → Editar / Anular', [['month', 'Editar acerto'], ['month', 'Anular acerto'], ['month', '<SettleEdit']]],
+  ['Saldar mês · pagar parte e transitar o resto', 'Saldar mês › já paguei → «pagar agora»', [['plan', 'Valor a pagar agora'], ['plan', 'transitam para']]],
+  ['Saldar mês só com o mês anterior fechado', 'Saldar mês (aviso e botão desativado)', [['plan', 'closeBlock(ym, allCloses)']]],
   ['Atalhos do ícone (?acao=)', 'como antes', [['app', "searchParams.get('acao')"], ['actions', 'saldar']]],
 ];
 
