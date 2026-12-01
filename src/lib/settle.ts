@@ -76,7 +76,7 @@ export function monthTransfers<T extends MonthTransfer>(ts: T[], ym: string, clo
 export type Remaining = { gross: CloseCalc; acertado: number; creditor: string | null; debtor: string | null; diff: number; paid: number; carry: number };
 /** Diferença do mês (listas a metade) − acertos confirmados desse mês = o que falta. Nunca deixa resto para o mês seguinte (carry 0).
  *  `acertado` = quanto já foi pago no sentido de quem devia (negativo se foi no sentido contrário). */
-export function remainingOf(lists: Record<string, number>, done: MonthTransfer[]): Remaining {
+export function remainingOf(lists: Record<string, number>, done: MonthTransfer[], pay?: number | null): Remaining {
   const ids = Object.keys(lists); const gross = closeOf(lists);
   if (ids.length !== 2) return { gross, acertado: 0, creditor: gross.creditor, debtor: gross.debtor, diff: gross.diff, paid: gross.paid, carry: 0 };
   const [a, b] = ids;
@@ -87,5 +87,7 @@ export function remainingOf(lists: Record<string, number>, done: MonthTransfer[]
   const acertado = gross.debtor === a ? -paidBA : paidBA; // no sentido de quem devia (se não havia dívida: b→a positivo)
   if (r === 0) return { gross, acertado, creditor: null, debtor: null, diff: 0, paid: 0, carry: 0 };
   const diff = Math.abs(r);
-  return { gross, acertado, creditor: r > 0 ? a : b, debtor: r > 0 ? b : a, diff, paid: diff, carry: 0 };
+  // v56: pagamento parcial. `pay` (cêntimos) entre 0 e o que falta; o resto transita (month_closes.carry_cents) e o fecho guarda paid + carry = o que faltava.
+  const paid = pay == null ? diff : Math.max(0, Math.min(Math.round(pay), diff));
+  return { gross, acertado, creditor: r > 0 ? a : b, debtor: r > 0 ? b : a, diff, paid, carry: diff - paid };
 }
